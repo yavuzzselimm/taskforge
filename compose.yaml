@@ -9,6 +9,8 @@ x-app: &app
     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/taskforge
     # hata enjekte eden test handler'ı; dashboard ve demolar için açık
     TASKFORGE_HANDLERS_FLAKY_ENABLED: "true"
+    # .env dosyasından (bkz. .env.example); tanımlı değilse compose başlamaz
+    TASKFORGE_SECURITY_API_KEY: ${TASKFORGE_API_KEY:?set TASKFORGE_API_KEY in .env, see .env.example}
   depends_on:
     postgres:
       condition: service_healthy
@@ -55,6 +57,8 @@ services:
     image: prom/prometheus:v3.5.0
     volumes:
       - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    secrets:
+      - api_key
     ports:
       - "9090:9090"
 
@@ -72,6 +76,10 @@ services:
       - "3000:3000"
     depends_on:
       - prometheus
+
+secrets:
+  api_key:
+    environment: TASKFORGE_API_KEY
 
 volumes:
   taskforge-pgdata:
