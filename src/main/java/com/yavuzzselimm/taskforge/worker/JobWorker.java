@@ -284,8 +284,10 @@ public class JobWorker implements SmartLifecycle {
         return workerId;
     }
 
+    // Docker'da HOSTNAME container ID'sidir (docker ps ile eşleşir); container içinde pid hep 1.
     private static String generateWorkerId() {
-        return "worker-" + ProcessHandle.current().pid() + "-"
+        String host = System.getenv().getOrDefault("HOSTNAME", "local");
+        return host + "-" + ProcessHandle.current().pid() + "-"
                 + UUID.randomUUID().toString().substring(0, 8);
     }
 }
