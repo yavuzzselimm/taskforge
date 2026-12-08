@@ -8,8 +8,7 @@ does not lose it.
 
 I built it as a learning project: instead of using a ready-made library, the queue core (claiming,
 leases, retries, recovery) is written by hand so every decision can be explained and measured. The
-decisions are recorded in [ADRs](docs/adr), and the claims below are backed by tests, a recorded crash
-demo and a load test.
+claims below are backed by tests, a recorded crash demo and a load test.
 
 ![Grafana dashboard during a load test](docs/screenshots/grafana-dashboard.jpg)
 
@@ -57,8 +56,7 @@ shared state.
 1. `POST /api/v1/jobs` validates the request, stores the job as `READY` and returns `202` with a
    `Location` header.
 2. Each worker has one poller thread and a fixed thread pool. The poller claims a job only when a thread
-   is free ([ADR-0003](docs/adr/0003-capacity-aware-claiming.md)), using a single statement in a short
-   transaction ([ADR-0002](docs/adr/0002-atomic-claim-with-skip-locked.md)):
+   is free, using a single statement in a short transaction:
 
    ```sql
    UPDATE jobs SET status = 'RUNNING', locked_by = :worker, lease_until = now() + :lease,
@@ -78,9 +76,8 @@ shared state.
    matches no row, the result is dropped and counted as a stale write.
 5. On failure the job goes to `RETRY_WAIT` with
    `delay = min(max, base * 2^(attempt-1)) + jitter`, or to `DEAD` when the error is permanent or no
-   attempts are left ([ADR-0004](docs/adr/0004-retry-semantics.md)).
-6. Lease recovery runs in every worker and returns jobs whose lease expired
-   ([ADR-0005](docs/adr/0005-lease-heartbeat-recovery.md)).
+   attempts are left.
+6. Lease recovery runs in every worker and returns jobs whose lease expired.
 
 ```mermaid
 stateDiagram-v2
@@ -101,8 +98,7 @@ The full data model and state machine are in [docs/er-diagram.md](docs/er-diagra
 Execution is **at-least-once**. A worker can finish the side effect and crash before it records the
 result; the job then runs again. Handlers are therefore written to be idempotent: the email handler
 sends `order-email-<jobId>` as the idempotency key to the (fake) provider, so a second attempt does not
-send a second email. The key deliberately does not contain the attempt number
-([ADR-0006](docs/adr/0006-at-least-once-and-idempotent-handlers.md)).
+send a second email. The key deliberately does not contain the attempt number.
 
 ## Quick start
 
@@ -368,14 +364,11 @@ src/main/java/com/yavuzzselimm/taskforge/
 src/main/resources/db/migration/   Flyway migrations V1–V4
 ops/                               Prometheus and Grafana configuration
 scripts/                           crash demo and load test
-docs/                              ADRs, data model, demo recording, load test report
+docs/                              data model, demo recording, load test report
 ```
 
 ## Documentation
 
-- [Architecture decision records](docs/adr): PostgreSQL as the queue, SKIP LOCKED claims,
-  capacity-aware polling, retry semantics, leases and recovery, at-least-once delivery, separate
-  containers
 - [Data model and state machine](docs/er-diagram.md)
 - [Worker crash demo](docs/demo/worker-kill.md)
 - [Load test report](docs/load-test.md)
