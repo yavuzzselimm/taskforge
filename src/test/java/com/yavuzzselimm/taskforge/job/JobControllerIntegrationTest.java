@@ -252,7 +252,8 @@ class JobControllerIntegrationTest {
         mockMvc.perform(post(location + "/cancel"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Job cannot be cancelled"))
-                .andExpect(jsonPath("$.status").value("RUNNING"));
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.jobStatus").value("RUNNING"));
 
         mockMvc.perform(get(location)).andExpect(jsonPath("$.status").value("RUNNING"));
     }
@@ -265,7 +266,7 @@ class JobControllerIntegrationTest {
 
         mockMvc.perform(post(location + "/cancel"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.status").value("COMPLETED"));
+                .andExpect(jsonPath("$.jobStatus").value("COMPLETED"));
     }
 
     @Test
