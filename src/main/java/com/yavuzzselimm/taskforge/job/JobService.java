@@ -1,6 +1,8 @@
 package com.yavuzzselimm.taskforge.job;
 
 import com.yavuzzselimm.taskforge.handler.JobHandlerRegistry;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -29,13 +31,16 @@ public class JobService {
     private final JobRepository jobRepository;
     private final JobAttemptRepository attemptRepository;
     private final JobHandlerRegistry handlerRegistry;
+    private final MeterRegistry meterRegistry;
 
     public JobService(JobRepository jobRepository,
                       JobAttemptRepository attemptRepository,
-                      JobHandlerRegistry handlerRegistry) {
+                      JobHandlerRegistry handlerRegistry,
+                      MeterRegistry meterRegistry) {
         this.jobRepository = jobRepository;
         this.attemptRepository = attemptRepository;
         this.handlerRegistry = handlerRegistry;
+        this.meterRegistry = meterRegistry;
     }
 
     /**
@@ -64,7 +69,11 @@ public class JobService {
         );
 
         try {
-            return new CreateJobResult(jobRepository.save(job), false);
+            Job saved = jobRepository.save(job);
+            // tekrar eden (replayed) istekler sayılmaz
+            Counter.builder("jobs.submitted").tag("job_type", saved.getJobType())
+                    .register(meterRegistry).increment();
+            return new CreateJobResult(saved, false);
         } catch (DataIntegrityViolationException e) {
             // Aynı anahtarla iki istek aynı anda geldiyse, ikisi de yukarıdaki kontrolden
             // geçebilir. Veritabanındaki UNIQUE kısıtı ikincisini reddeder; o zaman

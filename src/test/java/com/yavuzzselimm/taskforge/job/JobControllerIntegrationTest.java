@@ -3,6 +3,8 @@ package com.yavuzzselimm.taskforge.job;
 import com.yavuzzselimm.taskforge.TestcontainersConfiguration;
 import com.yavuzzselimm.taskforge.worker.ClaimedJob;
 import com.yavuzzselimm.taskforge.worker.JobClaimRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +39,9 @@ class JobControllerIntegrationTest {
 
     @Autowired
     private JobClaimRepository claimRepository;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
 
     private MockMvc mockMvc;
 
@@ -88,6 +93,22 @@ class JobControllerIntegrationTest {
 
         assertThat(secondLocation).isEqualTo(firstLocation);
         assertThat(jobRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void submittedCounter_countsNewJobsButNotReplays() throws Exception {
+        double before = submittedCount();
+
+        createJob("count-me");
+        createJob("count-me");
+        createJob(null);
+
+        assertThat(submittedCount()).isEqualTo(before + 2);
+    }
+
+    private double submittedCount() {
+        Counter counter = meterRegistry.find("jobs.submitted").tag("job_type", "SEND_ORDER_EMAIL").counter();
+        return counter == null ? 0 : counter.count();
     }
 
     @Test
