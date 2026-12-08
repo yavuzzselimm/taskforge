@@ -1,3 +1,16 @@
+# docker compose up -d --build        -> postgres + api + 2 worker
+# docker compose up -d postgres       -> yalnızca veritabanı (yerel geliştirme / mvnw spring-boot:run)
+# docker compose up -d --scale worker=4
+
+x-app: &app
+  build: .
+  image: taskforge:local
+  environment: &app-env
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/taskforge
+  depends_on:
+    postgres:
+      condition: service_healthy
+
 services:
   postgres:
     image: postgres:17
@@ -9,6 +22,29 @@ services:
       - "5433:5432"
     volumes:
       - taskforge-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskforge -d taskforge"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      SPRING_PROFILES_ACTIVE: api
+    ports:
+      - "8080:8080"
+
+  worker:
+    <<: *app
+    environment:
+      <<: *app-env
+      SPRING_PROFILES_ACTIVE: worker
+    deploy:
+      replicas: 2
+    # worker kapanırken çalışan işlerin bitmesini 20 sn bekliyor
+    stop_grace_period: 30s
 
 volumes:
   taskforge-pgdata:
