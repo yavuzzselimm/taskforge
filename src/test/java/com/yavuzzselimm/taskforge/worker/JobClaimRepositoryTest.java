@@ -38,6 +38,15 @@ class JobClaimRepositoryTest {
     }
 
     @Test
+    void claim_reportsHowLongTheJobWaitedSinceItBecameAvailable() {
+        jdbc.sql("UPDATE jobs SET available_at = now() - interval '2 seconds'").update();
+
+        ClaimedJob claimed = claimRepository.claimNext("worker-1", 30).orElseThrow();
+
+        assertThat(claimed.queueWait()).isBetween(Duration.ofSeconds(2), Duration.ofSeconds(3));
+    }
+
+    @Test
     void markRetry_releasesTheJobAndPostponesIt() {
         ClaimedJob claimed = claimRepository.claimNext("worker-1", 30).orElseThrow();
 

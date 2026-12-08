@@ -43,12 +43,14 @@ public class JobClaimRepository {
                                 LIMIT 1
                                 FOR UPDATE SKIP LOCKED
                             )
-                            RETURNING id, job_type, payload, attempt_count, max_attempts
+                            -- bekleme süresi DB saatiyle: Java saati DB'den farklı olabilir
+                            RETURNING id, job_type, payload, attempt_count, max_attempts,
+                                      (extract(epoch FROM now() - available_at) * 1000)::bigint AS wait_ms
                         ), started AS (
                             INSERT INTO job_attempts (job_id, attempt_no, worker_id)
                             SELECT id, attempt_count, :workerId FROM claimed
                         )
-                        SELECT id, job_type, payload::text AS payload, attempt_count, max_attempts
+                        SELECT id, job_type, payload::text AS payload, attempt_count, max_attempts, wait_ms
                         FROM claimed
                         """)
                 .param("workerId", workerId)
@@ -58,7 +60,8 @@ public class JobClaimRepository {
                         rs.getString("job_type"),
                         rs.getString("payload"),
                         rs.getInt("attempt_count"),
-                        rs.getInt("max_attempts")))
+                        rs.getInt("max_attempts"),
+                        Duration.ofMillis(Math.max(0, rs.getLong("wait_ms")))))
                 .optional();
     }
 

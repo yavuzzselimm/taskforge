@@ -8,6 +8,7 @@ import com.yavuzzselimm.taskforge.handler.SendOrderEmailHandler;
 import com.yavuzzselimm.taskforge.job.*;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -278,6 +280,40 @@ class JobWorkerIntegrationTest {
         assertThat(counterValue("jobs.failed", "ALWAYS_FAIL")).isEqualTo(failedBefore + 1);
         // varsayılan 5 deneme: 4 tekrar, sonra DEAD
         assertThat(counterValue("job.retries", "ALWAYS_FAIL")).isEqualTo(retriesBefore + 4);
+    }
+
+    @Test
+    void executionTimeAndQueueWait_areRecordedPerJob() {
+        long successBefore = timerCount("job.execution", "COUNTING", "success");
+        long failureBefore = timerCount("job.execution", "ALWAYS_FAIL", "failure");
+        long waitsBefore = timerCount("job.queue.wait", "COUNTING", null);
+
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            ids.add(createJob("COUNTING", null));
+        }
+        ids.forEach(id -> awaitStatus(id, JobStatus.COMPLETED));
+        awaitStatus(createJob("ALWAYS_FAIL", JsonNodeFactory.instance.objectNode(), 1), JobStatus.DEAD);
+
+        assertThat(timerCount("job.execution", "COUNTING", "success")).isEqualTo(successBefore + 3);
+        assertThat(timerCount("job.execution", "ALWAYS_FAIL", "failure")).isEqualTo(failureBefore + 1);
+        assertThat(timerCount("job.queue.wait", "COUNTING", null)).isEqualTo(waitsBefore + 3);
+        // CountingHandler her işte 100 ms uyuyor
+        Timer execution = meterRegistry.find("job.execution")
+                .tags("job_type", "COUNTING", "outcome", "success").timer();
+        assertThat(execution.max(TimeUnit.MILLISECONDS)).isGreaterThanOrEqualTo(100);
+
+        assertThat(meterRegistry.find("worker.threads").gauge().value()).isEqualTo(4);
+        assertThat(meterRegistry.find("worker.active.threads").gauge()).isNotNull();
+    }
+
+    private long timerCount(String name, String jobType, String outcome) {
+        var search = meterRegistry.find(name).tag("job_type", jobType);
+        if (outcome != null) {
+            search = search.tag("outcome", outcome);
+        }
+        Timer timer = search.timer();
+        return timer == null ? 0 : timer.count();
     }
 
     private double counterValue(String name, String jobType) {

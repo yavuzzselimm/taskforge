@@ -9,6 +9,8 @@ JOBS=${JOBS:-1000}
 WORKERS=${WORKERS:-3}
 API=${API:-http://localhost:8080}
 RUN=$(date +%s)
+if [[ -z "${TASKFORGE_API_KEY:-}" && -f .env ]]; then set -a; source .env; set +a; fi
+: "${TASKFORGE_API_KEY:?set TASKFORGE_API_KEY or create .env (see .env.example)}"
 
 sql() { docker compose exec -T postgres psql -U taskforge -d taskforge -tA -c "$1"; }
 table() { docker compose exec -T postgres psql -U taskforge -d taskforge -c "$1"; }
@@ -22,7 +24,7 @@ docker compose ps worker --format '{{.ID}}  {{.Name}}  {{.Status}}'
 
 step "2. Submitting $JOBS jobs (run $RUN)"
 for i in $(seq 1 "$JOBS"); do
-  curl -s -o /dev/null -X POST "$API/api/v1/jobs" -H 'Content-Type: application/json' \
+  curl -s -o /dev/null -X POST "$API/api/v1/jobs" -H 'Content-Type: application/json' -H "X-API-Key: $TASKFORGE_API_KEY" \
     -d "{\"type\":\"SEND_ORDER_EMAIL\",\"payload\":{\"orderId\":\"DEMO-$RUN-$i\"}}" &
   if (( i % 50 == 0 )); then wait; fi
 done
@@ -73,7 +75,7 @@ key="demo-$RUN"
 body=$(mktemp)
 for attempt in 1 2; do
   curl -s -D - -o "$body" -X POST "$API/api/v1/jobs" \
-    -H 'Content-Type: application/json' -H "Idempotency-Key: $key" \
+    -H 'Content-Type: application/json' -H "X-API-Key: $TASKFORGE_API_KEY" -H "Idempotency-Key: $key" \
     -d "{\"type\":\"SEND_ORDER_EMAIL\",\"payload\":{\"orderId\":\"DEMO-$RUN-replay\"}}" \
     | grep -i '^idempotent-replayed' | tr -d '\r' | sed "s/^/  request $attempt: /"
   sed "s/^/  request $attempt body: /" "$body"; echo

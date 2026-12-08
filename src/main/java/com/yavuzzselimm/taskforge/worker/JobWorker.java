@@ -5,7 +5,9 @@ import com.yavuzzselimm.taskforge.handler.JobHandler;
 import com.yavuzzselimm.taskforge.handler.JobHandlerRegistry;
 import com.yavuzzselimm.taskforge.handler.PermanentJobException;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -86,6 +88,8 @@ public class JobWorker implements SmartLifecycle {
         executor = Executors.newFixedThreadPool(threads,
                 Thread.ofPlatform().name(workerId + "-exec-", 1).factory());
         freeSlots = new Semaphore(threads);
+        Gauge.builder("worker.active.threads", runningJobs, Map::size).register(meterRegistry);
+        Gauge.builder("worker.threads", () -> threads).register(meterRegistry);
         heartbeat = Executors.newSingleThreadScheduledExecutor(
                 Thread.ofPlatform().name(workerId + "-heartbeat").factory());
         heartbeat.scheduleWithFixedDelay(this::sendHeartbeat,
@@ -207,14 +211,18 @@ public class JobWorker implements SmartLifecycle {
     }
 
     void execute(ClaimedJob job) {
+        timer("job.queue.wait", job).record(job.queueWait());
+
         Optional<JobHandler> handler = handlerRegistry.find(job.jobType());
         if (handler.isEmpty()) {
             markDead(job, "No handler registered for job type " + job.jobType(), AttemptOutcome.PERMANENT_FAILURE);
             return;
         }
 
+        Timer.Sample sample = Timer.start(meterRegistry);
         try {
             handler.get().handle(new JobContext(job.id(), job.jobType(), job.payload(), job.attempt()));
+            sample.stop(executionTimer(job, "success"));
         } catch (InterruptedException e) {
             // Uygulama kapanıyor. İşi olduğu gibi bırakıyoruz; lease süresi dolunca
             // recovery (Aşama 4) onu yeniden kuyruğa alacak.
@@ -222,9 +230,11 @@ public class JobWorker implements SmartLifecycle {
             log.warn("Worker interrupted while running job {}", job.id());
             return;
         } catch (PermanentJobException e) {
+            sample.stop(executionTimer(job, "failure"));
             markDead(job, describe(e), AttemptOutcome.PERMANENT_FAILURE);
             return;
         } catch (Exception e) {
+            sample.stop(executionTimer(job, "failure"));
             retryOrGiveUp(job, describe(e));
             return;
         }
@@ -271,6 +281,24 @@ public class JobWorker implements SmartLifecycle {
         } else {
             staleResult(job);
         }
+    }
+
+    // p50/p95'i Prometheus hesaplasın diye histogram yayınlıyoruz; worker'ların kendi
+    // hesapladığı yüzdelikler birleştirilemez.
+    private Timer timer(String name, ClaimedJob job) {
+        return timerBuilder(name, job).register(meterRegistry);
+    }
+
+    private Timer executionTimer(ClaimedJob job, String outcome) {
+        return timerBuilder("job.execution", job).tag("outcome", outcome).register(meterRegistry);
+    }
+
+    private static Timer.Builder timerBuilder(String name, ClaimedJob job) {
+        return Timer.builder(name)
+                .tag("job_type", job.jobType())
+                .publishPercentileHistogram()
+                .minimumExpectedValue(Duration.ofMillis(1))
+                .maximumExpectedValue(Duration.ofMinutes(10));
     }
 
     // Label olarak yalnızca job_type: job ID label yapılırsa her iş yeni bir zaman serisi açar

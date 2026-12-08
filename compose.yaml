@@ -7,6 +7,10 @@ x-app: &app
   image: taskforge:local
   environment: &app-env
     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/taskforge
+    # hata enjekte eden test handler'ı; dashboard ve demolar için açık
+    TASKFORGE_HANDLERS_FLAKY_ENABLED: "true"
+    # .env dosyasından (bkz. .env.example); tanımlı değilse compose başlamaz
+    TASKFORGE_SECURITY_API_KEY: ${TASKFORGE_API_KEY:?set TASKFORGE_API_KEY in .env, see .env.example}
   depends_on:
     postgres:
       condition: service_healthy
@@ -48,6 +52,34 @@ services:
       replicas: 2
     # worker kapanırken çalışan işlerin bitmesini 20 sn bekliyor
     stop_grace_period: 30s
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    secrets:
+      - api_key
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana-oss:12.1.0
+    environment:
+      # yalnızca yerel: girişsiz izleme, yönetici admin/admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/taskforge.json
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+secrets:
+  api_key:
+    environment: TASKFORGE_API_KEY
 
 volumes:
   taskforge-pgdata:
