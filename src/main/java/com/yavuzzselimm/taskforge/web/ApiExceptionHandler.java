@@ -29,7 +29,7 @@ public class ApiExceptionHandler {
     public ProblemDetail handleNotCancellable(JobNotCancellableException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Job cannot be cancelled");
-        problem.setProperty("status", ex.getStatus());
+        problem.setProperty("jobStatus", ex.getStatus());
         return problem;
     }
 
