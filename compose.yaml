@@ -41,6 +41,9 @@ services:
     environment:
       <<: *app-env
       SPRING_PROFILES_ACTIVE: worker
+    # her kopya bu aralıktan boş bir host portu alır (yalnızca /actuator)
+    ports:
+      - "8081-8090:8081"
     deploy:
       replicas: 2
     # worker kapanırken çalışan işlerin bitmesini 20 sn bekliyor

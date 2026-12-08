@@ -1,4 +1,6 @@
-# Yalnızca worker: HTTP sunucusu açılmaz, sadece kuyruk işlenir.
-spring:
-  main:
-    web-application-type: none
+# Yalnızca worker: API uçları açılmaz (ana port kapalı), metrikler ayrı yönetim portundan okunur.
+server:
+  port: -1
+management:
+  server:
+    port: 8081
