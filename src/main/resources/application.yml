@@ -28,6 +28,13 @@ taskforge:
   retry:
     base-delay-ms: 1000
     max-delay-ms: 300000
+  retention:
+    enabled: true
+    interval: 1h
+    finished-jobs: 7d   # COMPLETED ve CANCELLED
+    dead-jobs: 30d      # DLQ'daki işler incelenmek için daha uzun kalır
+    workers: 1d
+    batch-size: 1000
   handlers:
     flaky:
       enabled: false
